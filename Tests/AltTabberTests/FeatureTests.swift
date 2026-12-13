@@ -21,10 +21,22 @@ final class FeatureTests: XCTestCase {
         XCTAssertEqual(results.compactMap { $0.window?.id }, [2])
     }
     func testSurfaceFiltersAreIndependent() {
-        var settings = FeatureSettings(); settings.includeHidden = false; settings.dockIncludeHidden = true
+        var settings = FeatureSettings()
+        settings.includeMinimized = false
+        settings.dockIncludeHidden = true
         let entries = [window(1, minimized: true), window(2)]
         XCTAssertEqual(WindowQuery().apply(to: entries, settings: settings).count, 1)
         XCTAssertEqual(WindowQuery(surface: .dock).apply(to: entries, settings: settings).count, 2)
+    }
+    func testDefaultAndExistingSettingsIncludeMinimizedWindowsInSwitcher() throws {
+        var hidden = try XCTUnwrap(window(3).window)
+        hidden.isHidden = true
+        let entries = [window(1, minimized: true), window(2), .window(hidden)]
+        let existing = try FeatureSettings.decode(Data(#"{"includeHidden":false}"#.utf8))
+        for settings in [FeatureSettings(), existing] {
+            XCTAssertEqual(Set(WindowQuery().apply(to: entries, settings: settings).map(\.id)),
+                           Set(entries.prefix(2).map(\.id)))
+        }
     }
     func testQueryAppliesExclusionsAndSearchTogether() {
         var settings = FeatureSettings(); settings.excludedTitles = "Secret"

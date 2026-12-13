@@ -45,18 +45,22 @@ struct WindowQuery {
 
     func apply(to entries: [SelectionEntry], settings: FeatureSettings) -> [SelectionEntry] {
         let includeHidden: Bool
+        let includeMinimized: Bool
         let showWindowless: Bool
         let spaceOnly: Bool
         let displayOnly: Bool
         switch surface {
         case .switcher:
             includeHidden = settings.includeHidden; showWindowless = settings.showWindowlessApps
+            includeMinimized = settings.includeMinimized
             spaceOnly = settings.currentSpaceOnly; displayOnly = settings.currentDisplayOnly
         case .dock:
             includeHidden = settings.dockIncludeHidden; showWindowless = settings.dockShowWindowless
+            includeMinimized = includeHidden
             spaceOnly = settings.dockCurrentSpaceOnly; displayOnly = settings.dockCurrentDisplayOnly
         case .commandTab:
             includeHidden = settings.cmdTabIncludeHidden; showWindowless = settings.cmdTabShowWindowless
+            includeMinimized = includeHidden
             spaceOnly = settings.cmdTabCurrentSpaceOnly; displayOnly = settings.cmdTabCurrentDisplayOnly
         }
         var result = entries.filter { entry in
@@ -67,7 +71,7 @@ struct WindowQuery {
             }) { return false }
             if Self.tokens(settings.excludedTitles).contains(where: { entry.title.localizedCaseInsensitiveContains($0) }) { return false }
             guard let w = entry.window else { return showWindowless && !spaceOnly && !displayOnly }
-            if !includeHidden && (w.isHidden || w.isMinimized) { return false }
+            if (!includeHidden && w.isHidden) || (!includeMinimized && w.isMinimized) { return false }
             if spaceOnly {
                 guard let spaces = w.spaceIDs, let currentSpaces, !currentSpaces.isDisjoint(with: spaces) else { return false }
             }

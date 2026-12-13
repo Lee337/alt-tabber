@@ -65,6 +65,7 @@ struct FeatureSettings: Codable, Equatable {
     var vimNavigation = false
     var hoverSelection = false
     var hoverScrollDuration = 0.12
+    var includeMinimized = true
     var includeHidden = false
     var showWindowlessApps = false
     var activeAppOnly = false

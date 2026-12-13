@@ -220,7 +220,7 @@ final class WindowService {
             guard AXUIElementCopyAttributeValue(element, kAXWindowsAttribute as CFString, &raw) == .success,
                   let windows = raw as? [AXUIElement] else { continue }
             for window in windows {
-                guard let id = windowID(for: window), let bounds = windowFrame(for: window) else { continue }
+                guard let id = windowID(for: window) else { continue }
                 accessibilityIDs.insert(id)
                 var value: CFTypeRef?
                 func flag(_ key: String) -> Bool {
@@ -231,7 +231,9 @@ final class WindowService {
                 let minimized = flag(kAXMinimizedAttribute)
                 if onScreenOnly && byID[id] == nil { continue }
                 if byID[id] == nil {
-                    guard bounds.width >= (showSmallWindows ? 1 : 100), bounds.height >= (showSmallWindows ? 1 : 80) else { continue }
+                    guard let bounds = windowFrame(for: window),
+                          bounds.width >= (showSmallWindows ? 1 : 100),
+                          bounds.height >= (showSmallWindows ? 1 : 80) else { continue }
                     byID[id] = items.count
                     items.append(WindowItem(id: id, processID: app.processIdentifier, appName: app.localizedName ?? "Application",
                         title: windowTitle(for: window), bounds: bounds, appIcon: app.icon ?? NSImage(), thumbnail: nil))
@@ -427,7 +429,7 @@ final class WindowService {
                     targetWindow,
                     in: appElement,
                     application: application,
-                    windowID: item.id
+                    item: item
                 )
             }
         } else {
@@ -461,10 +463,18 @@ final class WindowService {
         _ window: AXUIElement,
         in applicationElement: AXUIElement,
         application: NSRunningApplication,
-        windowID: CGWindowID
+        item: WindowItem
     ) -> Bool {
         _ = application.unhide()
-        _ = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+        var minimized: CFTypeRef?
+        _ = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
+        if (minimized as? Bool) ?? item.isMinimized {
+            let restored = AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanFalse)
+            guard restored == .success else {
+                logger.error("Accessibility could not restore selected window \(item.id): AX error \(restored.rawValue)")
+                return false
+            }
+        }
         let raisedBeforeActivation = AXUIElementPerformAction(
             window,
             kAXRaiseAction as CFString
@@ -500,7 +510,7 @@ final class WindowService {
             || raisedBeforeActivation == .success
             || raisedAfterActivation == .success
         if !selectedExactWindow {
-            logger.error("Accessibility could not focus selected window \(windowID)")
+            logger.error("Accessibility could not focus selected window \(item.id)")
         }
         return (activated || frontmost == .success) && selectedExactWindow
     }
