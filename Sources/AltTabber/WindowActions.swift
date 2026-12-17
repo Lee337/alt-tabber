@@ -97,8 +97,8 @@ final class WindowActionService {
             guard let url = app.bundleURL else { return app.activate() ? .success : .failed }
             return NSWorkspace.shared.open(url) ? .success : .failed
         case .focus:
-            app.unhide()
             if let item = entry.window { return windows.focus(item) ? .success : .failed }
+            app.unhide()
             return app.activate() ? .success : .failed
         default: break
         }

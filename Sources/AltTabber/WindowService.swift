@@ -412,6 +412,7 @@ final class WindowService {
 
         guard PermissionManager.hasAccessibilityAccess else {
             logger.error("Accessibility permission is unavailable; activating \(item.appName, privacy: .public) without exact window focus")
+            if application.isHidden { _ = application.unhide() }
             return application.activate()
         }
 
@@ -437,6 +438,7 @@ final class WindowService {
         }
 
         logger.error("Could not resolve Accessibility window \(item.id) for \(item.appName, privacy: .public)")
+        if application.isHidden { _ = application.unhide() }
         return application.activate()
     }
 
@@ -465,7 +467,6 @@ final class WindowService {
         application: NSRunningApplication,
         item: WindowItem
     ) -> Bool {
-        _ = application.unhide()
         var minimized: CFTypeRef?
         _ = AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute as CFString, &minimized)
         if (minimized as? Bool) ?? item.isMinimized {
@@ -475,16 +476,8 @@ final class WindowService {
                 return false
             }
         }
-        let raisedBeforeActivation = AXUIElementPerformAction(
-            window,
-            kAXRaiseAction as CFString
-        )
-        let activated = application.activate()
-        let frontmost = AXUIElementSetAttributeValue(
-            applicationElement,
-            kAXFrontmostAttribute as CFString,
-            kCFBooleanTrue
-        )
+        let activatedWindow = windowID(for: window) == item.id
+            && PlatformCapabilities.shared.activateWindow(item.id, processID: item.processID)
         let focused = AXUIElementSetAttributeValue(
             applicationElement,
             kAXFocusedWindowAttribute as CFString,
@@ -495,24 +488,26 @@ final class WindowService {
             kAXMainAttribute as CFString,
             kCFBooleanTrue
         )
-        let raisedAfterActivation = AXUIElementPerformAction(
-            window,
-            kAXRaiseAction as CFString
-        )
-        _ = AXUIElementSetAttributeValue(
+        let raised = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        let focusedWindow = AXUIElementSetAttributeValue(
             window,
             kAXFocusedAttribute as CFString,
             kCFBooleanTrue
         )
 
-        let selectedExactWindow = focused == .success
-            || main == .success
-            || raisedBeforeActivation == .success
-            || raisedAfterActivation == .success
+        if activatedWindow { return true }
+
+        // Give Accessibility a chance to select the window before activating its app.
+        if application.isHidden { _ = application.unhide() }
+        let activatedApp = application.isActive || application.activate()
+            || AXUIElementSetAttributeValue(applicationElement, kAXFrontmostAttribute as CFString, kCFBooleanTrue) == .success
+        let raisedAfterActivation = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
+        let selectedExactWindow = focused == .success || main == .success || raised == .success
+            || focusedWindow == .success || raisedAfterActivation == .success
         if !selectedExactWindow {
             logger.error("Accessibility could not focus selected window \(item.id)")
         }
-        return (activated || frontmost == .success) && selectedExactWindow
+        return activatedApp && selectedExactWindow
     }
 
     private func windowID(for window: AXUIElement) -> CGWindowID? {
