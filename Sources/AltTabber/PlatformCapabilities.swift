@@ -12,6 +12,7 @@ final class PlatformCapabilities {
     private typealias Move = @convention(c) (UInt32, CFArray, UInt64) -> Void
     private typealias ProcessForPID = @convention(c) (pid_t, UnsafeMutableRawPointer) -> OSStatus
     private typealias FrontWindow = @convention(c) (UnsafeMutableRawPointer, CGWindowID, UInt32) -> CGError
+    private typealias PostWindowEvent = @convention(c) (UnsafeMutableRawPointer, UnsafeMutablePointer<UInt8>) -> CGError
     private let handle: UnsafeMutableRawPointer?
     private let connection: Connection?
     private let spaces: Spaces?
@@ -19,6 +20,7 @@ final class PlatformCapabilities {
     private let move: Move?
     private let processForPID: ProcessForPID?
     private let frontWindow: FrontWindow?
+    private let postWindowEvent: PostWindowEvent?
 
     init() {
         let loadedHandle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
@@ -32,6 +34,7 @@ final class PlatformCapabilities {
         displays = load("CGSCopyManagedDisplaySpaces", Displays.self)
         move = load("CGSMoveWindowsToManagedSpace", Move.self)
         frontWindow = load("_SLPSSetFrontProcessWithOptions", FrontWindow.self)
+        postWindowEvent = load("SLPSPostEventRecordTo", PostWindowEvent.self)
         processForPID = Self.loadProcessForPID()
     }
 
@@ -50,8 +53,30 @@ final class PlatformCapabilities {
         return withUnsafeMutablePointer(to: &process) {
             let serialNumber = UnsafeMutableRawPointer($0)
             guard processForPID(processID, serialNumber) == noErr else { return false }
-            return frontWindow(serialNumber, id, userInitiated) == .success
+            guard frontWindow(serialNumber, id, userInitiated) == .success else { return false }
+            if let postWindowEvent {
+                requestKeyWindow(id, process: serialNumber, post: postWindowEvent)
+            }
+            return true
         }
+    }
+
+    private func requestKeyWindow(_ id: CGWindowID, process: UnsafeMutableRawPointer, post: PostWindowEvent) {
+        // This WindowServer record targets a specific window. The location is outside its content,
+        // and the down event alone requests key status without completing a click in the app.
+        let locationOffset = 0x20
+        let windowIDOffset = 0x3c
+        var record = [UInt8](repeating: 0, count: 256)
+        record[0x04] = 0xf8 // Record length on the wire.
+        record[0x08] = UInt8(CGEventType.leftMouseDown.rawValue)
+        record[0x3a] = 0x10 // Required by the WindowServer event format.
+        withUnsafeBytes(of: CGPoint(x: -1, y: -1)) { location in
+            record.replaceSubrange(locationOffset..<(locationOffset + location.count), with: location)
+        }
+        withUnsafeBytes(of: id) { windowID in
+            record.replaceSubrange(windowIDOffset..<(windowIDOffset + windowID.count), with: windowID)
+        }
+        _ = post(process, &record)
     }
 
     var supportsSpaces: Bool { connection != nil && spaces != nil && displays != nil }
